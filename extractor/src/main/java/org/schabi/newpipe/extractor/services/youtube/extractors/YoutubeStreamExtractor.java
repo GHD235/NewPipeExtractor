@@ -53,6 +53,7 @@ import org.schabi.newpipe.extractor.exceptions.AgeRestrictedContentException;
 import org.schabi.newpipe.extractor.exceptions.ContentNotAvailableException;
 import org.schabi.newpipe.extractor.exceptions.ExtractionException;
 import org.schabi.newpipe.extractor.exceptions.GeographicRestrictionException;
+import org.schabi.newpipe.extractor.exceptions.LiveStreamNotStartedException;
 import org.schabi.newpipe.extractor.exceptions.PaidContentException;
 import org.schabi.newpipe.extractor.exceptions.ParsingException;
 import org.schabi.newpipe.extractor.exceptions.PrivateContentException;
@@ -899,6 +900,22 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         }
 
         final String reason = playabilityStatus.getString("reason");
+
+        // VideoPrime: a scheduled live stream that has not started yet ("waiting room")
+        if (status.equalsIgnoreCase("live_stream_offline")) {
+            long start = -1;
+            try {
+                start = Long.parseLong(playabilityStatus.getObject("liveStreamability")
+                        .getObject("liveStreamabilityRenderer")
+                        .getObject("offlineSlate")
+                        .getObject("liveStreamOfflineSlateRenderer")
+                        .getString("scheduledStartTime", "-1"));
+            } catch (final NumberFormatException ignored) {
+                // no scheduled time given
+            }
+            throw new LiveStreamNotStartedException(
+                    "Got error " + status + ": \"" + reason + "\"", start);
+        }
 
         if (reason != null) {
             if (status.equalsIgnoreCase("login_required")) {
