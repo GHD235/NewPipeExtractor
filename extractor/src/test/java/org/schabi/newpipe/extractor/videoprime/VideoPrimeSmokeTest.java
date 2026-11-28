@@ -16,6 +16,7 @@ import org.schabi.newpipe.extractor.channel.ChannelInfo;
 import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo;
 import org.schabi.newpipe.extractor.downloader.Response;
 import org.schabi.newpipe.extractor.exceptions.PaidContentException;
+import org.schabi.newpipe.extractor.exceptions.ParsingException;
 import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException;
 import org.schabi.newpipe.extractor.kiosk.KioskInfo;
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
@@ -60,6 +61,17 @@ class VideoPrimeSmokeTest {
         return millis;
     }
 
+    /**
+     * YouTube refusing this server: it asks to sign in ("confirm you're not a bot") or answers
+     * the player API with an HTML page (Google's "unusual traffic" page) instead of JSON.
+     * Both happen only from data centre addresses (GitHub); from a normal one it works.
+     */
+    private static boolean isIpBlock(final Exception e) {
+        return e instanceof SignInConfirmNotBotException
+                || e instanceof ParsingException && e.getMessage() != null
+                        && e.getMessage().startsWith("Got HTML document, expected JSON response");
+    }
+
     @Test
     void youtubeVideosPlay() throws Exception {
         final List<String> failures = new ArrayList<>();
@@ -77,11 +89,13 @@ class VideoPrimeSmokeTest {
                 } else if (playable == null) {
                     playable = info;
                 }
-            } catch (final SignInConfirmNotBotException e) {
-                // YouTube asks GitHub's servers to sign in: their IPs are blocked, the app is not
-                timed("YouTube video " + id + " (IP blocked by YouTube)", start);
-                blockedIp++;
             } catch (final Exception e) {
+                if (isIpBlock(e)) {
+                    // YouTube blocks GitHub's servers: their IPs are blocked, the app is not
+                    timed("YouTube video " + id + " (IP blocked by YouTube)", start);
+                    blockedIp++;
+                    continue;
+                }
                 timed("YouTube video " + id + " FAILED", start);
                 failures.add(id + ": " + e);
             }
@@ -156,10 +170,12 @@ class VideoPrimeSmokeTest {
                 } else {
                     failures.add(url + ": audio HTTP " + code);
                 }
-            } catch (final SignInConfirmNotBotException e) {
-                blockedIp++;
             } catch (final Exception e) {
-                failures.add(url + ": " + e);
+                if (isIpBlock(e)) {
+                    blockedIp++;
+                } else {
+                    failures.add(url + ": " + e);
+                }
             }
         }
         System.out.println("VIDEOPRIME recent videos: " + downloaded.size() + " downloaded, "
