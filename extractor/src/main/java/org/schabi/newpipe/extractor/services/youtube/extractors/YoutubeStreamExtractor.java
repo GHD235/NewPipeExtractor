@@ -892,6 +892,10 @@ public class YoutubeStreamExtractor extends StreamExtractor {
         }
     }
 
+    /** VideoPrime: "pago" as a word ("vídeo de pago"), not inside "apagado". */
+    private static final java.util.regex.Pattern PAID_ES =
+            java.util.regex.Pattern.compile("(?<![\\p{L}])pago(?![\\p{L}])");
+
     private static void checkPlayabilityStatus(@Nonnull final JsonObject playabilityStatus)
             throws ParsingException {
         final String status = playabilityStatus.getString("status");
@@ -917,9 +921,19 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                     "Got error " + status + ": \"" + reason + "\"", start);
         }
 
+        // VideoPrime: the reason comes in the user's language (es-ES too, not only English), so
+        // the age gate is recognised by its field first and the texts are checked in both
+        if (status.equalsIgnoreCase("login_required")
+                && playabilityStatus.getInt("desktopLegacyAgeGateReason", 0) != 0) {
+            throw new AgeRestrictedContentException(
+                    "This age-restricted video cannot be watched anonymously");
+        }
+
         if (reason != null) {
             if (status.equalsIgnoreCase("login_required")) {
-                if (reason.contains("inappropriate for some users")) {
+                if (reason.contains("inappropriate for some users")
+                        || reason.contains("confirm your age")
+                        || reason.contains("confirma tu edad")) {
                     throw new AgeRestrictedContentException(
                             "This age-restricted video cannot be watched anonymously");
                 }
@@ -929,11 +943,12 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                         .filter(String.class::isInstance)
                         .map(String.class::cast)
                         .anyMatch(message -> !isNullOrEmpty(message)
-                                && message.contains("private"))) {
+                                && (message.contains("private")
+                                || message.contains("privado")))) {
                     throw new PrivateContentException("This video is private");
                 }
 
-                if (reason.contains("a bot")) {
+                if (reason.contains("a bot") || reason.contains("un bot")) {
                     throw new SignInConfirmNotBotException(
                             "YouTube probably temporarily blocked anonymous watch access with this"
                                     + " IP , got error " + status + ": \"" + reason + "\"");
@@ -945,16 +960,16 @@ public class YoutubeStreamExtractor extends StreamExtractor {
                     throw new YoutubeMusicPremiumContentException();
                 }
 
-                if (reason.contains("payment")) {
+                if (reason.contains("payment") || PAID_ES.matcher(reason).find()) {
                     throw new PaidContentException("This video is a paid video");
                 }
 
-                if (reason.contains("members")) {
+                if (reason.contains("members") || reason.contains("miembros")) {
                     throw new PaidContentException("This video is only available for members of "
                             + "the channel of this video");
                 }
 
-                if (reason.contains("country")) {
+                if (reason.contains("country") || reason.contains("país")) {
                     throw new GeographicRestrictionException(
                             "This video is not available in client's country.");
                 }
