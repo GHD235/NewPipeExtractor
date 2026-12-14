@@ -21,12 +21,16 @@ import org.schabi.newpipe.extractor.exceptions.SignInConfirmNotBotException;
 import org.schabi.newpipe.extractor.kiosk.KioskInfo;
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo;
 import org.schabi.newpipe.extractor.search.SearchInfo;
+import org.schabi.newpipe.extractor.services.youtube.ItagItem;
+import org.schabi.newpipe.extractor.services.youtube.dashmanifestcreators.YoutubeProgressiveDashManifestCreator;
 import org.schabi.newpipe.extractor.services.youtube.linkHandler.YoutubeSearchQueryHandlerFactory;
 import org.schabi.newpipe.extractor.stream.AudioStream;
 import org.schabi.newpipe.extractor.stream.DeliveryMethod;
+import org.schabi.newpipe.extractor.stream.Stream;
 import org.schabi.newpipe.extractor.stream.StreamInfo;
 import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamType;
+import org.schabi.newpipe.extractor.stream.VideoStream;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -279,5 +283,68 @@ class VideoPrimeSmokeTest {
             return;
         }
         System.out.println("VIDEOPRIME Twitch channel without public past broadcasts, skipped");
+    }
+
+    /**
+     * Looks at one video asked for by hand (workflow input {@code video}): which streams it has,
+     * how they are delivered and whether the app's DASH manifests can be built for them.
+     */
+    @Test
+    void inspectAskedVideo() throws Exception {
+        final String url = System.getenv("VIDEOPRIME_VIDEO");
+        assumeTrue(url != null && !url.isBlank(), "No video asked for");
+        final StreamInfo info;
+        try {
+            info = StreamInfo.getInfo(url.trim());
+        } catch (final Exception e) {
+            System.out.println("VIDEOPRIME asked video: " + e.getClass().getSimpleName() + ": "
+                    + e.getMessage());
+            return;
+        }
+        System.out.println("VIDEOPRIME asked video: " + info.getName() + " | type "
+                + info.getStreamType() + " | " + info.getDuration() + " s | dash "
+                + !info.getDashMpdUrl().isEmpty() + " | hls " + !info.getHlsUrl().isEmpty());
+        for (final VideoStream v : info.getVideoStreams()) {
+            System.out.println("VIDEOPRIME  muxed " + describe(v));
+        }
+        for (final VideoStream v : info.getVideoOnlyStreams()) {
+            System.out.println("VIDEOPRIME  video " + describe(v) + manifest(v, info));
+        }
+        for (final AudioStream a : info.getAudioStreams()) {
+            System.out.println("VIDEOPRIME  audio " + describe(a) + manifest(a, info));
+        }
+    }
+
+    private static String describe(final Stream s) {
+        final ItagItem i = s.getItagItem();
+        String text = s.getFormat() + " " + s.getDeliveryMethod();
+        if (s instanceof VideoStream) {
+            final VideoStream v =
+                    (VideoStream) s;
+            text += " " + v.getResolution() + " " + v.getCodec();
+        } else if (s instanceof AudioStream) {
+            text += " " + ((AudioStream) s).getCodec() + " " + ((AudioStream) s).getAverageBitrate()
+                    + "k";
+        }
+        if (i != null) {
+            text += " itag " + i.id + " len " + i.getContentLength() + " dur "
+                    + i.getApproxDurationMs() + " init " + i.getInitStart() + "-" + i.getInitEnd()
+                    + " index " + i.getIndexStart() + "-" + i.getIndexEnd();
+        }
+        return text;
+    }
+
+    private static String manifest(final Stream s,
+                                   final StreamInfo info) {
+        if (s.getItagItem() == null || s.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) {
+            return "";
+        }
+        try {
+            final String mpd = YoutubeProgressiveDashManifestCreator.fromProgressiveStreamingUrl(
+                            s.getContent(), s.getItagItem(), info.getDuration());
+            return " | manifest ok " + mpd.length();
+        } catch (final Exception e) {
+            return " | manifest FAILS " + e.getMessage();
+        }
     }
 }
