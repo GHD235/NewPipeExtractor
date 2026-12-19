@@ -108,14 +108,16 @@ class YoutubeShortsLockupInfoItemExtractor implements StreamInfoItemExtractor {
             }
 
             // This approach is language dependent
-            if (viewCountText.toLowerCase().contains("no views")) {
+            if (YoutubeStreamInfoItemExtractor.isNoViewsText(viewCountText)) {
                 return 0;
             }
 
             return Utils.mixedNumberWordToLong(viewCountText);
         }
 
-        throw new ParsingException("Could not get short view count");
+        // VideoPrime: YouTube leaves the view count out of some Shorts (just published, or in
+        // some languages): an unknown count, not an error that marks the whole channel page
+        return -1;
     }
 
     @Override
